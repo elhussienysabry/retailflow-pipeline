@@ -6,20 +6,24 @@
 [![dbt 1.7](https://img.shields.io/badge/dbt-1.7-E34F26.svg)](https://github.com/dbt-labs/dbt-core)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-> **A learning-first, production-grade data engineering pipeline** — simulating a real-world ELT platform for a fictional e-commerce company. Built to demonstrate mastery of modern data stack engineering: schema governance, idempotent warehousing, CI/CD automation, data quality circuit breakers, and observability-driven alerting.
+> **Portfolio project — end-to-end retail data lakehouse pipeline.** Simulates a modern ELT platform for a fictional e-commerce company using synthetic data. It demonstrates schema governance, idempotent PostgreSQL loading, DuckDB and Parquet harmonisation, dbt modelling and tests, CI checks, and pipeline observability.
+>
+> **Portfolio case study:** [elhussieny.site/#retailflow-pipeline](https://elhussieny.site/#retailflow-pipeline) · **Related projects:** [SalesPulse](https://github.com/elhussienysabry/SalesPulse), [Spark-Docker](https://github.com/elhussienysabry/Spark-Docker), [rf-dbt](https://github.com/elhussienysabry/rf-dbt)
+>
+> **Synthetic data notice:** all customers, products, orders, and POS records are generated locally with Faker. This is a learning and portfolio project, not a company deployment.
 
 ---
 
-## Five Engineering Achievements
+## Engineering Highlights
 
-| # | Achievement | Implementation | Production Relevance |
+| # | Highlight | Implementation | Why it matters |
 |---|-------------|----------------|----------------------|
-| 1 | **Data Schema Evolution & Drift Detection** | `SCHEMA_BLUEPRINT` dictionary in `load_to_postgres.py` enforces per-entity column schemas. Missing columns / type mismatches → file quarantined to `data/rejected_schemas/`, pipeline halts with exit code 2, red alert dispatched. Extra unknown columns → amber warning, pipeline continues. | Prevents silent corruption when upstream source schemas evolve without notice. Graduated severity (Critical / Warning) mirrors real-world SLAs. |
-| 2 | **Warehouse Idempotency & Fault Tolerance** | `DELETE FROM target WHERE _execution_date = :today` before every batch insert. Each row tagged with the run's UTC date. Unified transactions use `INSERT ... ON CONFLICT DO UPDATE`. Re-running the pipeline N times on the same calendar day produces identical warehouse state with zero duplicates. | Guarantees deterministic re-runs — essential for backfills, retries, and incremental refresh cycles without data corruption. |
-| 3 | **Dual Virtual Environment Strategy** | `.venv/` (pandas, streamlit, airflow) and `.venv-dbt/` (dbt-core 1.7 + dbt-postgres) resolve the `mashumaro<4` vs `mashumaro>=4` dependency conflict between dbt-core and Airflow/Great Expectations. Orchestrator resolves the correct executable per step via `_py_exe()` / `_dbt_exe()`. | Mirrors production runtime isolation patterns — no single `pip install` can satisfy conflicting transitive dependencies. Common in teams running dbt alongside orchestration tools. |
-| 4 | **CI/CD & DevOps Automation** | GitHub Actions workflow (`.github/workflows/ci_cd.yml`) runs `flake8` linting, `black --check` formatting, full 155+ test `pytest` suite, and `dbt debug` + `dbt parse` SQL compilation against a live PostgreSQL 15 service container on every push/PR. | Catches Python regressions, SQL compilation errors, and broken `ref()` chains before merge. Service container pattern eliminates the need for external test databases. |
-| 5 | **Data Quality Circuit Breaker & Graph Lineage** | 48 automated dbt tests across all models. On failure, orchestrator reads `run_results.json`, dispatches per-test metadata (unique ID, status, execution time, database message) to Discord/Slack. After successful run, `generate_lineage.py` builds a `networkx.DiGraph` from `manifest.json` and renders a colour-coded 200 DPI PNG lineage map. | Goes beyond pass/fail — the alert tells the team *exactly* which SLA was breached. The commitable lineage artifact documents data flow without external tooling. |
-| 6 | **SCD Type 2 — Customer Dimension History** | `dbt snapshot` tracks full attribute history for customers using `unique_key='email'`, `strategy='timestamp'` on `_execution_date`. The `dim_customers` mart reads from the snapshot, adding `customer_key` surrogate PK and SCD columns. `dbt_utils.generate_surrogate_key(['email', 'dbt_valid_from'])` ensures stable keys across runs. | Enables point-in-time analysis (e.g., "what was this customer's country when they placed order X?"), audit trails for GDPR/CCPA compliance, and Slowly Changing Dimension best practices without custom SQL. |
+| 1 | **Data Schema Evolution & Drift Detection** | `SCHEMA_BLUEPRINT` dictionary in `load_to_postgres.py` enforces per-entity column schemas. Missing columns / type mismatches → file quarantined to `data/rejected_schemas/`, pipeline halts with exit code 2, red alert dispatched. Extra unknown columns → amber warning, pipeline continues. | Prevents silent corruption when upstream source schemas evolve without notice, using graduated severity (critical vs. warning). |
+| 2 | **Warehouse Idempotency & Fault Tolerance** | `DELETE FROM target WHERE _execution_date = :today` before every batch insert. Each row tagged with the run's UTC date. Unified transactions use `INSERT ... ON CONFLICT DO UPDATE`. Re-running the pipeline N times on the same calendar day produces identical warehouse state with zero duplicates. | Keeps same-day reruns deterministic, which makes backfills, retries, and incremental refreshes safer. |
+| 3 | **Dual Virtual Environment Strategy** | `.venv/` (pandas, streamlit, airflow) and `.venv-dbt/` (dbt-core 1.7 + dbt-postgres) resolve the `mashumaro<4` vs `mashumaro>=4` dependency conflict between dbt-core and Airflow/Great Expectations. Orchestrator resolves the correct executable per step via `_py_exe()` / `_dbt_exe()`. | Keeps dbt and orchestration dependencies isolated; a common constraint when running dbt alongside orchestration tools. |
+| 4 | **CI/CD & DevOps Automation** | GitHub Actions workflow (`.github/workflows/ci_cd.yml`) runs `flake8` linting, `black --check` formatting, full 155+ test `pytest` suite, and `dbt debug` + `dbt parse` SQL compilation against a live PostgreSQL 15 service container on every push/PR. | Catches Python regressions, SQL compilation errors, and broken `ref()` chains before merge using a PostgreSQL service container. |
+| 5 | **Data Quality Circuit Breaker & Graph Lineage** | 47 automated dbt tests across all models. On failure, orchestrator reads `run_results.json`, dispatches per-test metadata (unique ID, status, execution time, database message) to Discord/Slack. After successful run, `generate_lineage.py` builds a `networkx.DiGraph` from `manifest.json` and renders a colour-coded 200 DPI PNG lineage map. | The alert identifies which test failed and includes its metadata; the generated lineage artifact documents data flow without external tooling. |
+| 6 | **SCD Type 2 — Customer Dimension History** | `dbt snapshot` tracks full attribute history for customers using `unique_key='email'`, `strategy='timestamp'` on `_execution_date`. The `dim_customers` mart reads from the snapshot, adding `customer_key` surrogate PK and SCD columns. `dbt_utils.generate_surrogate_key(['email', 'dbt_valid_from'])` ensures stable keys across runs. | Supports point-in-time analysis (e.g., "what was this customer's country when they placed order X?") and audit trails using a standard Slowly Changing Dimension pattern. |
 
 ---
 
@@ -35,7 +39,6 @@
 | **Ingestion** | pandas, SQLAlchemy, Faker | CSV + JSON hybrid ingestion, PII anonymisation, schema drift detection |
 | **Dashboard** | Streamlit, Plotly | Live KPI monitoring with 5-min cached refresh |
 | **CI/CD** | GitHub Actions (flake8, black, pytest, dbt parse) | Automated quality gates on every commit |
-| **Columnar Storage** | Apache Parquet (Snappy), PyArrow | Compressed columnar serialisation — the "L" in the Lakehouse |
 | **Columnar Storage** | Apache Parquet (Snappy), PyArrow | Compressed columnar serialisation — the "L" in the Lakehouse |
 | **Containerisation** | Docker Compose (PostgreSQL + app + pgAdmin) | Reproducible local development and deployment |
 | **Testing** | pytest 7, pytest-cov | 155+ unit and integration tests |
@@ -59,7 +62,7 @@ make setup-dbt        # .venv-dbt (dbt-core + dbt-postgres only)
 # Start PostgreSQL
 make run
 
-# Execute the full 9-step pipeline
+# Execute the full 11-step pipeline
 make pipeline
 # OR
 .venv\Scripts\python scripts\orchestrate.py --profile small
@@ -73,11 +76,13 @@ make pipeline
 | 2 | Load to PostgreSQL | `.venv` | Schema drift check → per-entity validation → PII SHA-256 hash → DLQ isolation → Parquet serialisation (data/lakehouse/) → DELETE + INSERT by execution_date → DuckDB harmonise Parquet → unified insert | ~4s |
 | 3 | dbt Snapshot | `.venv-dbt` | SCD Type 2 snapshot—`dbt snapshot` tracks customer attribute history via `unique_key='email'`, `strategy='timestamp'` on `_execution_date` | ~3s |
 | 4 | dbt Run | `.venv-dbt` | Staging (views) → Intermediate (view) → Marts (tables, full-refresh) | ~20s |
-| 5 | dbt Test | `.venv-dbt` | 48 data quality tests executed; circuit breaker on failure | ~6s |
+| 5 | dbt Test | `.venv-dbt` | 47 data quality tests executed; circuit breaker on failure | ~6s |
 | 6 | Excel Export | `.venv` | 4 analytics sheets → styled `.xlsx` in `outputs/` | ~1.5s |
 | 7 | dbt Docs Generate | `.venv-dbt` | `dbt compile` + `dbt docs generate` → `manifest.json` + `catalog.json` | ~12s |
 | 8 | Lineage Graph Export | `.venv` | NetworkX parses manifest → colour-coded PNG at `docs/lineage/` | ~2.5s |
 | 9 | Data Profile Report | `.venv` | Pandas profiles mart tables → interactive HTML at `docs/profiling/` | ~1.5s |
+| 10 | ML Demand Forecast | `.venv` | Soft-fail step: fits per-category ARIMA models (with a moving-average fallback) and writes 30-day forecasts to `marts.fct_demand_forecast` | varies |
+| 11 | CDC Stream Ingest | `.venv` | Soft-fail step: micro-batch CDC ingest into `ods.live_transactions` | varies |
 
 ---
 
@@ -157,7 +162,7 @@ make pipeline
                   │  └────────────────────────┘    │                │
                      │  stg_prod..                   fct_orders       │
                      │                                               │
-                     │  ┌── 48 automated data quality tests ────┐    │
+                     │  ┌── 47 automated data quality tests ────┐    │
                      │  │  not_null, unique, accepted_values,   │    │
                      │  │  relationships, custom singular       │    │
                      │  └───────────────────────────────────────┘    │
@@ -173,7 +178,7 @@ make pipeline
 
               ┌─────────────────────────────────────────────────────────┐
               │              CI/CD (GitHub Actions)                     │
-              │  Push/PR ──► flake8 ──► black ──► pytest (77+) ──►     │
+              │  Push/PR ──► flake8 ──► black ──► pytest (155+) ──►     │
               │               dbt debug ──► dbt parse (SQL compile)    │
               │               PostgreSQL 15 service container (shared) │
               └─────────────────────────────────────────────────────────┘
@@ -181,7 +186,7 @@ make pipeline
 
 ---
 
-## Key Production Patterns
+## Key Engineering Patterns
 
 ### Schema Drift Detection
 
@@ -292,7 +297,7 @@ SELECT * FROM {{ ref('stg_customers') }}
 
 | Decision | Rationale |
 |----------|-----------|
-| `unique_key='email'` | Email is the stable natural business key (user chose over `customer_id`) |
+| `unique_key='email'` | Email is the stable natural business key used to match SCD versions |
 | `strategy='timestamp'` | Simpler than `check` strategy; `_execution_date` is the authoritative versioning column |
 | `invalidate_hard_deletes=True` | When a customer disappears from source, marks their last version instead of deleting — full audit trail |
 | Surrogate key | `dbt_utils.generate_surrogate_key(['email', 'dbt_valid_from'])` → stable across re-runs |
@@ -320,8 +325,8 @@ Step 4: dbt run --marts → marts.dim_customers (reads from scd_customers)
 
 | Environment | Location | Contents | Used By |
 |-------------|----------|----------|---------|
-| **Main** | `.venv/` | pandas, SQLAlchemy, streamlit, airflow, great_expectations, openpyxl, pytest, flake8, black, Faker, requests, networkx, matplotlib, python-dotenv | Steps 1, 2, 5, 7, 8; dashboard; tests; health check |
-| **dbt** | `.venv-dbt/` | `dbt-core==1.7.14`, `dbt-postgres==1.7.14` | Steps 3, 4, 6; dbt debug, dbt parse |
+| **Main** | `.venv/` | pandas, SQLAlchemy, streamlit, airflow, great_expectations, openpyxl, pytest, flake8, black, Faker, requests, networkx, matplotlib, python-dotenv | Steps 1, 2, 6, 8, 9, 10, 11; dashboard; tests; health check |
+| **dbt** | `.venv-dbt/` | `dbt-core==1.7.14`, `dbt-postgres==1.7.14` | Steps 3, 4, 5, 7; dbt debug, dbt parse |
 
 The orchestrator resolves the correct executable per step:
 
@@ -425,7 +430,7 @@ retailflow-pipeline/
 ├── .venv-dbt/              # Isolated dbt env — dbt-core, dbt-postgres only
 │
 ├── scripts/                # Core pipeline scripts
-│   ├── orchestrate.py      # 8-step orchestrator + circuit breaker + alerting
+│   ├── orchestrate.py      # 11-step orchestrator + circuit breaker + alerting
 │   ├── generate_fake_data.py   # Faker synthetic data (CSV + JSON)
 │   ├── load_to_postgres.py     # Hybrid ingestion + schema drift + PII hash + Parquet + DuckDB
 │   ├── generate_lineage.py     # NetworkX lineage graph renderer

@@ -36,7 +36,7 @@ retailflow-pipeline/
 │
 ├── scripts/                      # Core Python ETL scripts (7 modules)
 │   ├── __init__.py
-│   ├── orchestrate.py            # 9-step pipeline orchestrator + circuit breaker + alert dispatch
+│   ├── orchestrate.py            # 11-step pipeline orchestrator + circuit breaker + alert dispatch
 │   ├── generate_fake_data.py     # Faker synthetic data (CSV + JSON) with scale profiles
 │   ├── load_to_postgres.py       # Hybrid ingestion, schema drift detector, PII anonymisation, unified upsert
 │   ├── generate_lineage.py       # NetworkX lineage graph renderer (200 DPI PNG)
@@ -96,9 +96,9 @@ retailflow-pipeline/
 
   .__________________________________.
   |  GITHUB ACTIONS CI/CD            |      Push/PR triggers:
-  |  ┌─ core-python ─────────────────|───   flake8 + black + pytest (77+ tests)
+  |  ┌─ core-python ─────────────────|───   flake8 + black + pytest (155+ tests)
   |  │  flake8 lint → black check    |       + dbt debug + dbt parse
-  |  │  → pytest (77+ tests)         |       Shared PostgreSQL 15 container
+  |  │  → pytest (155+ tests)         |       Shared PostgreSQL 15 container
   |  │                                |
   |  └─ dbt-validation ──────────────|
   |     dbt debug → dbt parse (SQL)  |
@@ -207,7 +207,7 @@ retailflow-pipeline/
   |  |                            fct_    |
   |  |                            orders  |
   |  |  ┌──────────────────────────────┐  |
-  |  |  │ 48 automated dbt tests       │  |
+  |  |  │ 47 automated dbt tests       │  |
   |  |  │ not_null  unique  accepted_  │  |
   |  |  │ values  relationships  custom│  |
   |  |  │ Circuit breaker on FAILURE   │  |
@@ -655,7 +655,7 @@ SELECT ... FROM {{ ref('int_orders_enriched') }}
 - Subsequent runs: `WHERE order_date >= (SELECT MAX(order_date) FROM {{ this }})` — processes only new/changed data
 - The orchestrator passes `--full-refresh` on `marts` so FK references in dimension tables stay in sync
 
-### dbt Tests — 48 Automated Quality Checks
+### dbt Tests — 47 Automated Quality Checks
 
 | Test Type | Count | What It Validates |
 |-----------|-------|-------------------|
@@ -708,7 +708,7 @@ Step 4: dbt run --marts → marts.dim_customers (reads from snapshots.scd_custom
 
 **Script:** `scripts/orchestrate.py`
 
-The orchestrator manages the end-to-end pipeline lifecycle as a sequential DAG with 9 steps, circuit breaker pattern, and cross-environment executable resolution.
+The orchestrator manages the end-to-end pipeline lifecycle as a sequential DAG with 11 steps, circuit breaker pattern, and cross-environment executable resolution.
 
 ### Step Sequence
 
@@ -717,11 +717,13 @@ The orchestrator manages the end-to-end pipeline lifecycle as a sequential DAG w
 [2] Load PostgreSQL   .venv        Drift check → validate → PII hash → Parquet → load → DuckDB harmonise
 [3] dbt Snapshot      .venv-dbt    SCD Type 2 snapshot (scd_customers) via dbt snapshot
 [4] dbt Run           .venv-dbt    staging (views) → intermediate (view) → marts (tables, full-refresh)
-[5] dbt Test          .venv-dbt    48 data quality tests; circuit breaker on failure
+[5] dbt Test          .venv-dbt    47 data quality tests; circuit breaker on failure
 [6] Excel Export      .venv        4 analytics sheets → styled .xlsx in outputs/
 [7] dbt Docs Gen      .venv-dbt    dbt compile + dbt docs generate → manifest.json + catalog.json
 [8] Lineage Graph     .venv        NetworkX parses manifest → 200 DPI PNG at docs/lineage/
 [9] Profile Report    .venv        Pandas profiles mart tables → interactive HTML at docs/profiling/
+[10] ML Forecast       .venv        Soft-fail: per-category ARIMA / moving-average 30-day forecasts → marts.fct_demand_forecast
+[11] CDC Stream Ingest .venv        Soft-fail: micro-batch CDC ingest into ods.live_transactions
 ```
 
 ### Key Design Decisions
@@ -828,7 +830,7 @@ Pipeline Event ──> orchestrator ──> send_pipeline_alert() / send_dbt_tes
 
 | Status | Colour | When | Payload |
 |--------|--------|------|---------|
-| `success` | Green | All 8 steps complete | Total steps, duration, DLQ count |
+| `success` | Green | All pipeline steps complete | Total steps, duration, DLQ count |
 | `warning` | Amber | DLQ rejected rows > 0 | Loaded / Rejected / Rejection Rate % |
 | `warning` | Amber | Schema drift: extra columns detected | Entity name, extra column list |
 | `critical` | Red | Any step fails (circuit breaker) | Stage name, exit code, error message |
@@ -867,7 +869,7 @@ The pipeline produces two complementary artifacts:
 | **Interactive catalog** | `dbt docs generate` | `dbt/target/` (via `make docs` at localhost:8080) | Browsable model catalog, column metadata, interactive DAG, test dashboard |
 | **Static lineage blueprint** | `generate_lineage.py` | `docs/lineage/current_data_lineage.png` | Version-control-friendly, colour-coded PNG showing model dependency graph |
 
-### Dynamic Lineage Blueprint (Step 7)
+### Dynamic Lineage Blueprint (Step 8)
 
 **Script:** `scripts/generate_lineage.py`
 
@@ -900,14 +902,14 @@ The pipeline produces two complementary artifacts:
 
 ```
 Pipeline ──> dbt docs generate ──> manifest.json ──> generate_lineage.py ──> current_data_lineage.png
-(steps 1-5)  (Step 6, .venv-dbt)                    (Step 7, .venv)          (docs/lineage/)
+(steps 1-6)  (Step 7, .venv-dbt)                    (Step 8, .venv)          (docs/lineage/)
 ```
 
 ---
 
 ## 11. Layer 8 — Data Profiling
 
-**Script:** `scripts/generate_profiling.py` (Step 8)
+**Script:** `scripts/generate_profiling.py` (Step 9)
 
 Generates an interactive HTML data profile report for all three mart tables:
 
@@ -1107,11 +1109,13 @@ make pipeline
 | 2 | Load to PostgreSQL | `.venv` | Schema drift check → delete_by_execution_date → validation guardrails → PII hash → Parquet serialisation → load → DuckDB harmonise → DLQ isolation | Exit code 1 (general) or 2 (schema drift); DLQ warning sent |
 | 3 | dbt Snapshot | `.venv-dbt` | SCD Type 2 snapshot via `dbt snapshot` — tracks customer attribute history using `unique_key='email'`, `strategy='timestamp'` on `_execution_date` | Exit code 1 → pipeline halts |
 | 4 | dbt Run | `.venv-dbt` | 3 sub-steps: staging (views) → intermediate (view) → marts (tables, full-refresh) | Exit code 1 → pipeline halts mid-substep |
-| 5 | dbt Test | `.venv-dbt` | 48 data quality tests; `run_results.json` parsed for failure metadata | Critical alert with per-test details → pipeline halts |
+| 5 | dbt Test | `.venv-dbt` | 47 data quality tests; `run_results.json` parsed for failure metadata | Critical alert with per-test details → pipeline halts |
 | 6 | Excel Export | `.venv` | 4 analytics sheets → styled `.xlsx` in `outputs/` | Exit code 1 → pipeline halts |
 | 7 | dbt Docs Generate | `.venv-dbt` | `dbt compile` + `dbt docs generate` → `manifest.json` + `catalog.json` | Exit code 1 → pipeline halts |
 | 8 | Lineage Graph | `.venv` | NetworkX parses `manifest.json` → 200 DPI PNG at `docs/lineage/` | Exit code 1 → pipeline halts |
 | 9 | Data Profile Report | `.venv` | Pandas profiles mart tables → interactive HTML at `docs/profiling/` | Exit code 1 → pipeline halts |
+| 10 | ML Demand Forecast | `.venv` | Soft-fail: fits per-category ARIMA models (with moving-average fallback) and writes 30-day forecasts to `marts.fct_demand_forecast` | Warning only; pipeline continues |
+| 11 | CDC Stream Ingest | `.venv` | Soft-fail: micro-batch CDC ingest into `ods.live_transactions` | Warning only; pipeline continues |
 
 ### Validation
 
@@ -1123,7 +1127,7 @@ make status
 # Python test suite (155+ tests)
 make test
 
-# dbt tests (separate, 48 tests)
+# dbt tests (separate, 47 tests)
 cd dbt && ..\.venv-dbt\Scripts\dbt test
 
 # View generated artifacts
@@ -1137,7 +1141,7 @@ Once pushed to `main`/`master`, the workflow at `.github/workflows/ci_cd.yml` au
 1. Spins up PostgreSQL 15 service container with health checks
 2. Installs all Python dependencies from `requirements.txt`
 3. Runs `flake8` linting + `black --check` formatting
-4. Executes 77+ pytest tests against live PostgreSQL
+4. Executes 155+ pytest tests against live PostgreSQL
 5. Installs dbt-core + dbt-postgres in isolation
 6. Creates `raw` schema for source resolution
 7. Runs `dbt debug` (connection test) + `dbt parse` (SQL compilation)
